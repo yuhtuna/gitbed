@@ -4,7 +4,7 @@ import re
 import time
 from typing import Callable, Optional
 
-from gitbed.parsers import parse_altium_netlist, parse_kicad_netlist
+from gitbed.parsers import parse_altium_netlist, parse_kicad_netlist, parse_pads_netlist, parse_orcad_netlist
 
 logger = logging.getLogger(__name__)
 
@@ -56,10 +56,14 @@ def process_netlist_file(file_path: str) -> Optional[dict]:
 
     diffs = []
     lower_path = file_path.lower()
-    if lower_path.endswith(".xml") or "Altium" in content or "<Netlist" in content or (lower_path.endswith(".net") and "(export" not in content):
+    if lower_path.endswith(".xml") or "Altium" in content or "<Netlist" in content or (lower_path.endswith(".net") and "(export" not in content and "*SIGNAL*" not in content and "$NETS" not in content):
         diffs = parse_altium_netlist(content)
     elif lower_path.endswith(".net") and "(export" in content:
         diffs = parse_kicad_netlist(content)
+    elif "*PADS-PCB*" in content or "*SIGNAL*" in content:
+        diffs = parse_pads_netlist(content)
+    elif "$NETS" in content or lower_path.endswith(".dat"):
+        diffs = parse_orcad_netlist(content)
 
     if not diffs:
         logger.warning(f"No valid signal data parsed from '{file_path}'")
@@ -166,7 +170,7 @@ def watch_netlists_directory(target_dir: str, on_diff_callback: Callable[[dict],
         while True:
             for filename in os.listdir(target_dir):
                 file_path = os.path.join(target_dir, filename)
-                if os.path.isfile(file_path) and filename.lower().endswith((".xml", ".net", ".json", ".rpt")):
+                if os.path.isfile(file_path) and filename.lower().endswith((".xml", ".net", ".json", ".rpt", ".asc", ".txt", ".dat", ".csv")):
                     mtime = os.path.getmtime(file_path)
                     if file_path not in last_mtimes or mtime > last_mtimes[file_path]:
                         last_mtimes[file_path] = mtime
