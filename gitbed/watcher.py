@@ -4,19 +4,30 @@ import re
 import time
 from typing import Callable, Optional
 
-from gitbed.parsers import parse_altium_netlist, parse_kicad_netlist
+from gitbed.parsers import parse_altium_netlist, parse_kicad_netlist, parse_pads_netlist, parse_orcad_netlist
 
 logger = logging.getLogger(__name__)
 
 
+# Cache variables for GitHub baseline
+_BASELINE_CACHE = None
+_BASELINE_CACHE_TIME = 0.0
+_BASELINE_CACHE_TTL = 60.0  # 60 seconds TTL
+
 def _load_baseline_pins() -> dict:
-    """Fetches pin_config.h from the target GitHub repo and extracts current pin assignments."""
+    """Fetches pin_config.h from the target GitHub repo and extracts current pin assignments, with TTL caching."""
+    global _BASELINE_CACHE, _BASELINE_CACHE_TIME
+
+    current_time = time.time()
+    if _BASELINE_CACHE is not None and (current_time - _BASELINE_CACHE_TIME) < _BASELINE_CACHE_TTL:
+        return _BASELINE_CACHE.copy()
+
     try:
         from gitbed.utils import fetch_github_file, get_default_token
         token = os.environ.get("GITHUB_TOKEN") or get_default_token()
         repo = os.environ.get("GITHUB_REPO", "")
         if not token or not repo:
-            return {}
+            return _BASELINE_CACHE.copy() if _BASELINE_CACHE is not None else {}
         code = fetch_github_file(repo, token, "pin_config.h")
         # Parse lines like: #define INA_SDA_PIN P4
         pins = {}
@@ -24,11 +35,14 @@ def _load_baseline_pins() -> dict:
             signal = m.group(1)  # e.g. INA_SDA
             pin = m.group(2)     # e.g. P4
             pins[signal] = pin
+
+        _BASELINE_CACHE = pins
+        _BASELINE_CACHE_TIME = current_time
         logger.info(f"Loaded {len(pins)} baseline pin assignments from GitHub: {pins}")
-        return pins
+        return pins.copy()
     except Exception as exc:
         logger.warning(f"Could not load baseline pins from GitHub: {exc}")
-        return {}
+        return _BASELINE_CACHE.copy() if _BASELINE_CACHE is not None else {}
 
 
 def process_netlist_file(file_path: str) -> Optional[dict]:
@@ -42,10 +56,14 @@ def process_netlist_file(file_path: str) -> Optional[dict]:
 
     diffs = []
     lower_path = file_path.lower()
-    if lower_path.endswith(".xml") or "Altium" in content or "<Netlist" in content or (lower_path.endswith(".net") and "(export" not in content):
+    if lower_path.endswith(".xml") or "Altium" in content or "<Netlist" in content or (lower_path.endswith(".net") and "(export" not in content and "*SIGNAL*" not in content and "$NETS" not in content):
         diffs = parse_altium_netlist(content)
     elif lower_path.endswith(".net") and "(export" in content:
         diffs = parse_kicad_netlist(content)
+    elif "*PADS-PCB*" in content or "*SIGNAL*" in content:
+        diffs = parse_pads_netlist(content)
+    elif "$NETS" in content or lower_path.endswith(".dat"):
+        diffs = parse_orcad_netlist(content)
 
     if not diffs:
         logger.warning(f"No valid signal data parsed from '{file_path}'")
@@ -152,7 +170,7 @@ def watch_netlists_directory(target_dir: str, on_diff_callback: Callable[[dict],
         while True:
             for filename in os.listdir(target_dir):
                 file_path = os.path.join(target_dir, filename)
-                if os.path.isfile(file_path) and filename.lower().endswith((".xml", ".net", ".json", ".rpt")):
+                if os.path.isfile(file_path) and filename.lower().endswith((".xml", ".net", ".json", ".rpt", ".asc", ".txt", ".dat", ".csv")):
                     mtime = os.path.getmtime(file_path)
                     if file_path not in last_mtimes or mtime > last_mtimes[file_path]:
                         last_mtimes[file_path] = mtime
