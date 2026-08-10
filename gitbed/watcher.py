@@ -9,8 +9,19 @@ from gitbed.parsers import parse_altium_netlist, parse_kicad_netlist
 logger = logging.getLogger(__name__)
 
 
+# Cache variables for GitHub baseline
+_BASELINE_CACHE = None
+_BASELINE_CACHE_TIME = 0.0
+_BASELINE_CACHE_TTL = 60.0  # 60 seconds TTL
+
 def _load_baseline_pins() -> dict:
-    """Fetches pin_config.h from the target GitHub repo and extracts current pin assignments."""
+    """Fetches pin_config.h from the target GitHub repo and extracts current pin assignments, with TTL caching."""
+    global _BASELINE_CACHE, _BASELINE_CACHE_TIME
+
+    current_time = time.time()
+    if _BASELINE_CACHE is not None and (current_time - _BASELINE_CACHE_TIME) < _BASELINE_CACHE_TTL:
+        return _BASELINE_CACHE.copy()
+
     try:
         from gitbed.utils import fetch_github_file, get_default_token
         token = os.environ.get("GITHUB_TOKEN") or get_default_token()
@@ -24,11 +35,14 @@ def _load_baseline_pins() -> dict:
             signal = m.group(1)  # e.g. INA_SDA
             pin = m.group(2)     # e.g. P4
             pins[signal] = pin
+
+        _BASELINE_CACHE = pins
+        _BASELINE_CACHE_TIME = current_time
         logger.info(f"Loaded {len(pins)} baseline pin assignments from GitHub: {pins}")
-        return pins
+        return pins.copy()
     except Exception as exc:
         logger.warning(f"Could not load baseline pins from GitHub: {exc}")
-        return {}
+        return _BASELINE_CACHE.copy() if _BASELINE_CACHE is not None else {}
 
 
 def process_netlist_file(file_path: str) -> Optional[dict]:

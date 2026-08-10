@@ -8,9 +8,11 @@ from github import Github
 logger = logging.getLogger(__name__)
 
 
+CODE_BLOCK_PATTERN = re.compile(r"```(?:cpp|c\+\+|c)?\s*\n?(.*?)\s*```", re.DOTALL | re.IGNORECASE)
+GITHUB_REPO_PATTERN = re.compile(r"github\.com[:/]([^/]+/[^/.]+)(?:\.git)?")
+
 def clean_code_block(text: str) -> str:
-    pattern = r"```(?:cpp|c\+\+|c)?\s*\n?(.*?)\s*```"
-    match = re.search(pattern, text, re.DOTALL | re.IGNORECASE)
+    match = CODE_BLOCK_PATTERN.search(text)
     if match:
         return match.group(1).strip()
     return text.strip("` \n")
@@ -54,7 +56,7 @@ def get_default_repo() -> str:
             text=True,
         )
         url = res.stdout.strip()
-        match = re.search(r"github\.com[:/]([^/]+/[^/.]+)(?:\.git)?", url)
+        match = GITHUB_REPO_PATTERN.search(url)
         if match:
             return match.group(1)
     except Exception:

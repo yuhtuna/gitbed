@@ -7,12 +7,15 @@ from typing import Any, Dict, List, Optional
 logger = logging.getLogger(__name__)
 
 
+KICAD_NET_PATTERN = re.compile(r'\(net\s+\(code\s+\d+\)\s+\(name\s+"([^"]+)"\)\s+.*?\(node\s+\(ref\s+(\w+)\)\s+\(pin\s+(\w+)\)\)', re.DOTALL)
+PROTEL_BLOCK_PATTERN = re.compile(r"\(\s*\n\s*([\w]+)\s*\n(.*?)\n\)", re.DOTALL)
+PROTEL_NODE_PATTERN = re.compile(r"([\w]+)-([\w]+)")
+
 def parse_kicad_netlist(netlist_content: str) -> List[Dict[str, Any]]:
     """Parses S-expression / KiCad netlist format to extract net signal assignments."""
     diffs = []
     # Match KiCad net definitions: (net (code 1) (name "STATUS_LED") (node (ref U1) (pin 7)))
-    net_pattern = r'\(net\s+\(code\s+\d+\)\s+\(name\s+"([^"]+)"\)\s+.*?\(node\s+\(ref\s+(\w+)\)\s+\(pin\s+(\w+)\)\)'
-    matches = re.findall(net_pattern, netlist_content, re.DOTALL)
+    matches = KICAD_NET_PATTERN.findall(netlist_content)
 
     for signal_name, ref, pin in matches:
         if "NC" not in signal_name and "GND" not in signal_name and "VCC" not in signal_name:
@@ -51,11 +54,11 @@ def parse_altium_netlist(xml_content: str) -> List[Dict[str, Any]]:
     except Exception as exc:
         logger.warning(f"Altium XML parse fallback to regex: {exc}")
         # 2. Regex fallback for Protel format: ( \n NetName \n Node1-Pin1 \n )
-        protel_blocks = re.findall(r"\(\s*\n\s*([\w]+)\s*\n(.*?)\n\)", xml_content, re.DOTALL)
+        protel_blocks = PROTEL_BLOCK_PATTERN.findall(xml_content)
         for net_name, nodes_block in protel_blocks:
             if not net_name or "GND" in net_name or "VCC" in net_name:
                 continue
-            nodes = re.findall(r"([\w]+)-([\w]+)", nodes_block)
+            nodes = PROTEL_NODE_PATTERN.findall(nodes_block)
             if nodes:
                 node_list = [{"component": ref, "pin": pin} for ref, pin in nodes]
                 net_map.setdefault(net_name, []).extend(node_list)
