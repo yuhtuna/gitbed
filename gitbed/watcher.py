@@ -27,7 +27,7 @@ def _load_baseline_pins() -> dict:
         token = os.environ.get("GITHUB_TOKEN") or get_default_token()
         repo = os.environ.get("GITHUB_REPO", "")
         if not token or not repo:
-            return {}
+            return _BASELINE_CACHE.copy() if _BASELINE_CACHE is not None else {}
         code = fetch_github_file(repo, token, "pin_config.h")
         # Parse lines like: #define INA_SDA_PIN P4
         pins = {}
