@@ -59,7 +59,8 @@ def parse_kicad_netlist(netlist_content: str) -> List[Dict[str, Any]]:
     matches = KICAD_NET_PATTERN.findall(netlist_content)
 
     for signal_name, ref, pin in matches:
-        if "NC" not in signal_name and "GND" not in signal_name and "VCC" not in signal_name:
+        upper_sig = signal_name.upper()
+        if "NC" not in upper_sig and "GND" not in upper_sig and "VCC" not in upper_sig:
             diffs.append({
                 "component": ref,
                 "signal_name": signal_name,
@@ -81,7 +82,10 @@ def parse_altium_netlist(xml_content: str) -> List[Dict[str, Any]]:
         root = ET.fromstring(xml_content)
         for net in root.findall(".//Net"):
             net_name = net.get("Name") or net.findtext("Name", "")
-            if not net_name or "GND" in net_name or "VCC" in net_name:
+            if not net_name:
+                continue
+            upper_net = net_name.upper()
+            if "GND" in upper_net or "VCC" in upper_net:
                 continue
 
             nodes = []
@@ -97,7 +101,10 @@ def parse_altium_netlist(xml_content: str) -> List[Dict[str, Any]]:
         # 2. Regex fallback for Protel format: ( \n NetName \n Node1-Pin1 \n )
         protel_blocks = PROTEL_BLOCK_PATTERN.findall(xml_content)
         for net_name, nodes_block in protel_blocks:
-            if not net_name or "GND" in net_name or "VCC" in net_name:
+            if not net_name:
+                continue
+            upper_net = net_name.upper()
+            if "GND" in upper_net or "VCC" in upper_net:
                 continue
             nodes = PROTEL_NODE_PATTERN.findall(nodes_block)
             if nodes:
@@ -111,7 +118,10 @@ def parse_pads_netlist(content: str) -> List[Dict[str, Any]]:
     net_map: Dict[str, List[Dict[str, str]]] = {}
     matches = PADS_SIGNAL_PATTERN.findall(content)
     for net_name, nodes_block in matches:
-        if not net_name or "GND" in net_name or "VCC" in net_name:
+        if not net_name:
+            continue
+        upper_net = net_name.upper()
+        if "GND" in upper_net or "VCC" in upper_net:
             continue
         nodes = PADS_NODE_PATTERN.findall(nodes_block)
         if nodes:
@@ -128,7 +138,10 @@ def parse_orcad_netlist(content: str) -> List[Dict[str, Any]]:
 
     matches = ORCAD_NET_PATTERN.findall(nets_block)
     for net_name, nodes_block in matches:
-        if not net_name or "GND" in net_name or "VCC" in net_name:
+        if not net_name:
+            continue
+        upper_net = net_name.upper()
+        if "GND" in upper_net or "VCC" in upper_net:
             continue
         nodes = ORCAD_NODE_PATTERN.findall(nodes_block)
         if nodes:
